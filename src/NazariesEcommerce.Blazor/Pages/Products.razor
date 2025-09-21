@@ -1,0 +1,227 @@
+@page "/products"
+@using NazariesEcommerce.Blazor.Services
+@inject IProductService ProductService
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Products - Nazaríes Admin</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.False">
+    <MudStack Row="true" AlignItems="Center" Justify="Justify.SpaceBetween" Class="mb-4">
+        <MudText Typo="Typo.h4">Products Management</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="Icons.Material.Filled.Add" OnClick="AddProduct">
+            Add Product
+        </MudButton>
+    </MudStack>
+
+    @if (isLoading)
+    {
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+    }
+    else
+    {
+        <MudCard Elevation="2">
+            <MudCardContent>
+                <MudTable Items="products" Hover="true" Striped="true" Filterable="true" @bind-SelectedItem="selectedProduct">
+                    <HeaderContent>
+                        <MudTh>Image</MudTh>
+                        <MudTh>Name</MudTh>
+                        <MudTh>SKU</MudTh>
+                        <MudTh>Price</MudTh>
+                        <MudTh>Stock</MudTh>
+                        <MudTh>Category</MudTh>
+                        <MudTh>Status</MudTh>
+                        <MudTh>Actions</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>
+                            <MudAvatar Image="@context.ImageUrl" Size="Size.Small" />
+                        </MudTd>
+                        <MudTd>@context.Name</MudTd>
+                        <MudTd>@context.SKU</MudTd>
+                        <MudTd>@context.Price.ToString("C")</MudTd>
+                        <MudTd>
+                            <MudChip Color="@GetStockColor(context.StockQuantity)" Size="Size.Small">
+                                @context.StockQuantity
+                            </MudChip>
+                        </MudTd>
+                        <MudTd>@context.Category?.Name</MudTd>
+                        <MudTd>
+                            <MudChip Color="@(context.IsActive ? Color.Success : Color.Error)" Size="Size.Small">
+                                @(context.IsActive ? "Active" : "Inactive")
+                            </MudChip>
+                        </MudTd>
+                        <MudTd>
+                            <MudIconButton Icon="Icons.Material.Filled.Edit" Color="Color.Primary" OnClick="@(() => EditProduct(context))" />
+                            <MudIconButton Icon="Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => DeleteProduct(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudCardContent>
+        </MudCard>
+    }
+
+    <!-- Add/Edit Product Dialog -->
+    <MudDialog @bind-IsVisible="showProductDialog" Options="dialogOptions">
+        <TitleContent>
+            <MudText Typo="Typo.h6">@(isEditing ? "Edit Product" : "Add Product")</MudText>
+        </TitleContent>
+        <DialogContent>
+            <MudForm @ref="form" @bind-IsValid="@isFormValid" @bind-Errors="@errors">
+                <MudGrid>
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="currentProduct.Name" Label="Product Name" Required="true" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="currentProduct.SKU" Label="SKU" Required="true" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="currentProduct.Description" Label="Description" Lines="3" />
+                    </MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudNumericField @bind-Value="currentProduct.Price" Label="Price" Required="true" />
+                    </MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudNumericField @bind-Value="currentProduct.StockQuantity" Label="Stock Quantity" Required="true" />
+                    </MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudNumericField @bind-Value="currentProduct.MinStockLevel" Label="Min Stock Level" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="currentProduct.Brand" Label="Brand" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="currentProduct.ImageUrl" Label="Image URL" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudCheckBox @bind-Checked="currentProduct.IsActive" Label="Active" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudCheckBox @bind-Checked="currentProduct.IsFeatured" Label="Featured" />
+                    </MudItem>
+                </MudGrid>
+            </MudForm>
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="CloseProductDialog">Cancel</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveProduct" Disabled="!isFormValid">
+                @(isEditing ? "Update" : "Create")
+            </MudButton>
+        </DialogActions>
+    </MudDialog>
+</MudContainer>
+
+@code {
+    private bool isLoading = true;
+    private List<Product> products = new();
+    private Product? selectedProduct;
+    private Product currentProduct = new();
+    private bool showProductDialog = false;
+    private bool isEditing = false;
+    private bool isFormValid = false;
+    private string[] errors = { };
+    private MudForm? form;
+
+    private DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.Medium, FullWidth = true };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProducts();
+    }
+
+    private async Task LoadProducts()
+    {
+        try
+        {
+            isLoading = true;
+            products = await ProductService.GetProductsAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading products: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void AddProduct()
+    {
+        currentProduct = new Product();
+        isEditing = false;
+        showProductDialog = true;
+    }
+
+    private void EditProduct(Product product)
+    {
+        currentProduct = new Product
+        {
+            Id = product.Id,
+            Name = product.Name,
+            SKU = product.SKU,
+            Description = product.Description,
+            Price = product.Price,
+            StockQuantity = product.StockQuantity,
+            MinStockLevel = product.MinStockLevel,
+            Brand = product.Brand,
+            ImageUrl = product.ImageUrl,
+            IsActive = product.IsActive,
+            IsFeatured = product.IsFeatured,
+            CategoryId = product.CategoryId,
+            SupplierId = product.SupplierId
+        };
+        isEditing = true;
+        showProductDialog = true;
+    }
+
+    private async Task SaveProduct()
+    {
+        try
+        {
+            if (isEditing)
+            {
+                await ProductService.UpdateProductAsync(currentProduct);
+            }
+            else
+            {
+                await ProductService.CreateProductAsync(currentProduct);
+            }
+            
+            await LoadProducts();
+            CloseProductDialog();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving product: {ex.Message}");
+        }
+    }
+
+    private async Task DeleteProduct(Product product)
+    {
+        try
+        {
+            await ProductService.DeleteProductAsync(product.Id);
+            await LoadProducts();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting product: {ex.Message}");
+        }
+    }
+
+    private void CloseProductDialog()
+    {
+        showProductDialog = false;
+        currentProduct = new Product();
+    }
+
+    private Color GetStockColor(int stockQuantity)
+    {
+        return stockQuantity switch
+        {
+            <= 0 => Color.Error,
+            <= 10 => Color.Warning,
+            _ => Color.Success
+        };
+    }
+}
